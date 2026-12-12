@@ -183,6 +183,56 @@ def test_annuler_reservation_deja_annulee_retourne_409(
     assert client.get(f"/reservations/{reservation_id}").json()["statut"] == "annulee"
 
 
+def test_patch_annulation_reservation_active_change_son_statut(
+    client: TestClient, reservation_active: dict[str, Any]
+) -> None:
+    response = client.patch(
+        f"/reservations/{reservation_active['id']}",
+        json={"statut": "annulee"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["statut"] == "annulee"
+
+
+def test_patch_annulation_reservation_deja_annulee_retourne_409(
+    client: TestClient, reservation_active: dict[str, Any]
+) -> None:
+    reservation_id = reservation_active["id"]
+    client.patch(
+        f"/reservations/{reservation_id}",
+        json={"statut": "annulee"},
+    )
+
+    response = client.patch(
+        f"/reservations/{reservation_id}",
+        json={"statut": "annulee"},
+    )
+
+    assert response.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"statut": "active"},
+        {"statut": "annulee", "extra": True},
+    ],
+)
+def test_patch_annulation_refuse_statut_invalide(
+    client: TestClient,
+    reservation_active: dict[str, Any],
+    payload: dict[str, object],
+) -> None:
+    response = client.patch(
+        f"/reservations/{reservation_active['id']}",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+
 def test_annuler_reservation_absente_retourne_404(client: TestClient) -> None:
     """Vérifie qu’annuler une réservation absente renvoie 404, sans traiter l’opération comme une réussite ni modifier les réservations existantes du stockage."""
     response = client.post("/reservations/999999/annuler")

@@ -1,6 +1,10 @@
 from fastapi import APIRouter, HTTPException, Path, Query
 
-from app.schemas.reservation import ReservationCreate, ReservationRead
+from app.schemas.reservation import (
+    ReservationCreate,
+    ReservationRead,
+    ReservationUpdate,
+)
 
 router = APIRouter(prefix="/reservations", tags=["reservations"])
 
@@ -53,14 +57,7 @@ def get_reservation(
     return reservation
 
 
-@router.post(
-    "/{reservation_id}/annuler",
-    response_model=ReservationRead,
-    status_code=200,
-)
-def cancel_reservation(
-    reservation_id: int = Path(ge=1),
-) -> ReservationRead:
+def _cancel_reservation(reservation_id: int) -> ReservationRead:
     reservation = FAKE_DB.get(reservation_id)
     if reservation is None:
         raise HTTPException(
@@ -76,3 +73,26 @@ def cancel_reservation(
     cancelled_reservation = reservation.model_copy(update={"statut": "annulee"})
     FAKE_DB[reservation_id] = cancelled_reservation
     return cancelled_reservation
+
+
+@router.patch(
+    "/{reservation_id}",
+    response_model=ReservationRead,
+    status_code=200,
+)
+def patch_reservation(
+    payload: ReservationUpdate,
+    reservation_id: int = Path(ge=1),
+) -> ReservationRead:
+    return _cancel_reservation(reservation_id)
+
+
+@router.post(
+    "/{reservation_id}/annuler",
+    response_model=ReservationRead,
+    status_code=200,
+)
+def cancel_reservation(
+    reservation_id: int = Path(ge=1),
+) -> ReservationRead:
+    return _cancel_reservation(reservation_id)
