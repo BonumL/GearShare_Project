@@ -19,7 +19,7 @@ def create_reservation_page(
     try:
         api_client.create_reservation(item_id, date_debut, date_fin)
     except ApiError as exc:
-        if exc.status_code != 422:
+        if exc.status_code not in (422, 409, 404):
             raise
         return render_item_detail(
             request,
@@ -27,7 +27,7 @@ def create_reservation_page(
             errors=exc.messages(),
             date_debut=date_debut.isoformat(),
             date_fin=date_fin.isoformat(),
-            status_code=422,
+            status_code=exc.status_code,
         )
 
     return RedirectResponse(

@@ -1,49 +1,75 @@
 from collections.abc import Iterator
-from dataclasses import dataclass
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.deps import get_db
+from app.core.config import settings
 from app.main import app
-from app.routers import items, reservations
-from app.schemas.reservation import ReservationRead
+from app.models import Base, User
 
 
-@dataclass
-class Storage:
-    """Poignée de test sur les dictionnaires réellement utilisés par les routers."""
-
-    items: dict[int, dict[str, Any]]
-    reservations: dict[int, ReservationRead]
-
-    def reset_all(self) -> None:
-        """Vide les deux dictionnaires partagés."""
-        self.items.clear()
-        self.reservations.clear()
+@pytest.fixture(scope="session")
+def engine() -> Iterator[Engine]:
+    if not settings.test_database_url:
+        raise RuntimeError("TEST_DATABASE_URL doit être configuré")
+    test_engine = create_engine(settings.test_database_url, pool_pre_ping=True)
+    Base.metadata.drop_all(test_engine)
+    Base.metadata.create_all(test_engine)
+    yield test_engine
+    Base.metadata.drop_all(test_engine)
 
 
 @pytest.fixture
-def storage() -> Iterator[Storage]:
-    """Réinitialise les stockages avant chaque test, fournit leur accès, puis les vide après l'exécution pour prévenir toute dépendance entre scénarios."""
-    state = Storage(items=items.FAKE_DB, reservations=reservations.FAKE_DB)
-    state.reset_all()
-    yield state
-    state.reset_all()
+def db(engine: Engine) -> Iterator[Session]:
+    connection = engine.connect()
+    transaction = connection.begin()
+    session = sessionmaker(
+        bind=connection,
+        autoflush=False,
+        autocommit=False,
+    )()
+
+    demo = User(
+        id=1,
+        email="demo@esiee.fr",
+        password_hash="x",
+        display_name="Démo",
+    )
+    session.add(demo)
+    session.flush()
+
+    yield session
+
+    session.close()
+    transaction.rollback()
+    connection.close()
 
 
 @pytest.fixture
-def client(storage: Storage) -> TestClient:
-    """Fournit le client HTTP en mémoire après avoir préparé un stockage propre."""
-    return TestClient(app)
+def client(db: Session) -> Iterator[TestClient]:
+    def override_get_db() -> Iterator[Session]:
+        try:
+            yield db
+        except Exception:
+            db.rollback()
+            raise
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture
 def item_velo(client: TestClient) -> dict[str, Any]:
-    """Crée un item réaliste par HTTP et le rend disponible aux tests dépendants, afin qu'ils partagent un contexte métier réutilisable."""
     response = client.post(
         "/items",
         json={
+            "owner_id": 1,
             "titre": "Vélo de ville",
             "description": "Trois vitesses",
             "tarif_jour": 8.5,
@@ -55,9 +81,9 @@ def item_velo(client: TestClient) -> dict[str, Any]:
 
 @pytest.fixture
 def reservation_active(
-    client: TestClient, item_velo: dict[str, Any]
+    client: TestClient,
+    item_velo: dict[str, Any],
 ) -> dict[str, Any]:
-    """Prépare un contexte de réservation réutilisable en créant une réservation valide liée à un item par une requête HTTP réelle."""
     response = client.post(
         "/reservations",
         json={

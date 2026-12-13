@@ -19,11 +19,13 @@ class ReservationCreate(BaseModel):
 
 
 class ReservationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     item_id: int
     date_debut: date
     date_fin: date
-    statut: Literal["active", "annulee"]
+    statut: Literal["active", "annulee", "terminee"]
 
 
 class ReservationUpdate(BaseModel):

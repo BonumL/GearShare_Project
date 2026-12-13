@@ -1,43 +1,57 @@
-from fastapi import APIRouter, HTTPException, Path, Query
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, Path, Query
+
+from app.api.deps import DbSession
+from app.models.reservation import Reservation
+from app.repositories.item import ItemRepository
+from app.repositories.reservation import ReservationRepository
 from app.schemas.reservation import (
     ReservationCreate,
     ReservationRead,
     ReservationUpdate,
 )
+from app.services.reservation import ReservationService
+
 
 router = APIRouter(prefix="/reservations", tags=["reservations"])
 
-FAKE_DB: dict[int, ReservationRead] = {}
-_next_id = 1
+
+def get_reservation_service(db: DbSession) -> ReservationService:
+    return ReservationService(
+        ReservationRepository(db),
+        ItemRepository(db),
+    )
+
+
+ReservationServiceDependency = Annotated[
+    ReservationService,
+    Depends(get_reservation_service),
+]
 
 
 @router.post("", response_model=ReservationRead, status_code=201)
-def create_reservation(payload: ReservationCreate) -> ReservationRead:
-    global _next_id
-    reservation = ReservationRead(
-        id=_next_id,
-        **payload.model_dump(),
-        statut="active",
+def create_reservation(
+    payload: ReservationCreate,
+    service: ReservationServiceDependency,
+) -> Reservation:
+    # TODO séance 5: remplacer par l'utilisateur connecté
+    borrower_id = 1
+    return service.create(
+        item_id=payload.item_id,
+        borrower_id=borrower_id,
+        debut=payload.date_debut,
+        fin=payload.date_fin,
     )
-    FAKE_DB[_next_id] = reservation
-    _next_id += 1
-    return reservation
 
 
 @router.get("", response_model=list[ReservationRead], status_code=200)
 def list_reservations(
+    service: ReservationServiceDependency,
     item_id: int | None = Query(default=None, ge=1),
     limit: int = Query(default=20, ge=1, le=100),
-) -> list[ReservationRead]:
-    reservations = list(FAKE_DB.values())
-    if item_id is not None:
-        reservations = [
-            reservation
-            for reservation in reservations
-            if reservation.item_id == item_id
-        ]
-    return reservations[:limit]
+) -> list[Reservation]:
+    return service.list_reservations(item_id=item_id, limit=limit)
 
 
 @router.get(
@@ -47,32 +61,9 @@ def list_reservations(
 )
 def get_reservation(
     reservation_id: int = Path(ge=1),
-) -> ReservationRead:
-    reservation = FAKE_DB.get(reservation_id)
-    if reservation is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Réservation {reservation_id} introuvable.",
-        )
-    return reservation
-
-
-def _cancel_reservation(reservation_id: int) -> ReservationRead:
-    reservation = FAKE_DB.get(reservation_id)
-    if reservation is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Réservation {reservation_id} introuvable.",
-        )
-    if reservation.statut == "annulee":
-        raise HTTPException(
-            status_code=409,
-            detail=f"Réservation {reservation_id} déjà annulée.",
-        )
-
-    cancelled_reservation = reservation.model_copy(update={"statut": "annulee"})
-    FAKE_DB[reservation_id] = cancelled_reservation
-    return cancelled_reservation
+    service: ReservationServiceDependency = None,
+) -> Reservation:
+    return service.get(reservation_id)
 
 
 @router.patch(
@@ -83,8 +74,11 @@ def _cancel_reservation(reservation_id: int) -> ReservationRead:
 def patch_reservation(
     payload: ReservationUpdate,
     reservation_id: int = Path(ge=1),
-) -> ReservationRead:
-    return _cancel_reservation(reservation_id)
+    service: ReservationServiceDependency = None,
+) -> Reservation:
+    if payload.statut != "annulee":
+        raise ValueError("Seul le statut annulee est accepté")
+    return service.cancel(reservation_id)
 
 
 @router.post(
@@ -94,5 +88,6 @@ def patch_reservation(
 )
 def cancel_reservation(
     reservation_id: int = Path(ge=1),
-) -> ReservationRead:
-    return _cancel_reservation(reservation_id)
+    service: ReservationServiceDependency = None,
+) -> Reservation:
+    return service.cancel(reservation_id)

@@ -61,6 +61,7 @@ class ApiClient:
             "POST",
             "/items",
             json={
+                "owner_id": 1,  # TODO séance 5: utilisateur connecté
                 "titre": titre,
                 "description": description,
                 "tarif_jour": tarif_jour,
