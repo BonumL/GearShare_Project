@@ -1,0 +1,78 @@
+{# app/templates/items/detail.html #}
+{% extends "base.html" %}
+
+{% block title %}Detail — GearShare{% endblock %}
+
+{% block content %}
+<h1>{{ item.titre }}</h1>
+
+<ul>
+    <li>{{ item.description }}</li>
+    <li>Tarif / jour: {{ item.tarif_jour }} €</li>
+    <li>Statut: {{ "Disponible" if item.disponible else "Indisponible" }}</li>
+</ul>
+
+{% if message == "reservation-created" %}
+  <p role="status">Réservation créée.</p>
+{% elif message == "reservation-cancelled" %}
+  <p role="status">Réservation annulée.</p>
+{% elif message == "reservation-already-cancelled" %}
+  <p role="status">Cette réservation est déjà annulée.</p>
+{% endif %}
+
+<section>
+  <h2>Réservations</h2>
+  {% if reservations %}
+    <ul>
+      {% for reservation in reservations %}
+        <li>
+          {{ reservation.date_debut }} — {{ reservation.date_fin }} — {{ reservation.statut }}
+          {% if reservation.statut == "active" %}
+            <form method="post" action="/reservations/{{ reservation.id }}">
+              <input type="hidden" name="statut" value="annulee">
+              <input type="hidden" name="item_id" value="{{ item.id }}">
+              <button type="submit">Annuler</button>
+            </form>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>Aucune réservation pour cet objet.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Réserver</h2>
+  {% if errors %}
+    <ul>
+      {% for error in errors %}
+        <li>{{ error }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  <form method="post" action="/items/{{ item.id }}/reservations">
+    <label for="date_debut">Date de début</label>
+    <input
+      id="date_debut"
+      name="date_debut"
+      type="date"
+      value="{{ date_debut }}"
+      required
+    >
+
+    <label for="date_fin">Date de fin</label>
+    <input
+      id="date_fin"
+      name="date_fin"
+      type="date"
+      value="{{ date_fin }}"
+      required
+    >
+
+    <button type="submit">Réserver</button>
+  </form>
+</section>
+
+<a href="/items">Retour à la liste</a>
+{% endblock %}
