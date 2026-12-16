@@ -19,6 +19,7 @@ def test_create_item_redirects_and_defaults_unchecked_checkbox(
         return {"id": 17}
 
     monkeypatch.setattr(dependencies[1], "create_item", create_item)
+    client.cookies.set("access_token", "alice-token")
 
     response = client.post(
         "/items",
@@ -33,6 +34,7 @@ def test_create_item_redirects_and_defaults_unchecked_checkbox(
         "description": None,
         "tarif_jour": 12.5,
         "disponible": False,
+        "token": "alice-token",
     }
 
 

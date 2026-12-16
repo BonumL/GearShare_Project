@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,6 +8,9 @@ class Settings(BaseSettings):
     database_url: str
     test_database_url: str | None = None
     sql_echo: bool = False
+
+    jwt_secret: str = Field(min_length=32)
+    jwt_expire_time: int = 60
 
 
 settings = Settings()

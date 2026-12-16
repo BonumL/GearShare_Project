@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Inscription — GearShare{% endblock %}
+
+{% block content %}
+<h1>Créer un compte</h1>
+
+{% if errors %}
+  <ul class="errors" role="alert">
+    {% for error in errors %}
+      <li>{{ error }}</li>
+    {% endfor %}
+  </ul>
+{% endif %}
+
+<form method="post" action="/inscription">
+  <label for="email">Email</label>
+  <input
+    id="email"
+    name="email"
+    type="email"
+    autocomplete="username"
+    value="{{ email }}"
+    required
+  >
+
+  <label for="display_name">Nom affiché</label>
+  <input
+    id="display_name"
+    name="display_name"
+    type="text"
+    value="{{ display_name }}"
+    required
+    minlength="1"
+    maxlength="80"
+  >
+
+  <label for="password">Mot de passe</label>
+  <input
+    id="password"
+    name="password"
+    type="password"
+    autocomplete="new-password"
+    minlength="12"
+    maxlength="128"
+    required
+  >
+
+  <button type="submit">Créer mon compte</button>
+</form>
+
+<p>Déjà inscrit ? <a href="/connexion">Se connecter</a></p>
+{% endblock %}

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from app.core.exceptions import RessourceIntrouvable
+from app.core.exceptions import AccesRefuse, RessourceIntrouvable
 from app.models.item import Item
 from app.repositories.item import ItemRepository
 
@@ -49,14 +49,34 @@ class ItemService:
             disponible=disponible,
         )
 
-    def replace(self, item_id: int, data: dict[str, object]) -> Item:
+    def replace(
+        self,
+        item_id: int,
+        data: dict[str, object],
+        *,
+        current_user_id: int,
+    ) -> Item:
         item = self.get(item_id)
+        self._require_owner(item, current_user_id)
         return self.repository.update(item, data)
 
-    def patch(self, item_id: int, data: dict[str, object]) -> Item:
+    def patch(
+        self,
+        item_id: int,
+        data: dict[str, object],
+        *,
+        current_user_id: int,
+    ) -> Item:
         item = self.get(item_id)
+        self._require_owner(item, current_user_id)
         return self.repository.update(item, data)
 
-    def delete(self, item_id: int) -> None:
+    def delete(self, item_id: int, *, current_user_id: int) -> None:
         item = self.get(item_id)
+        self._require_owner(item, current_user_id)
         self.repository.delete(item)
+
+    @staticmethod
+    def _require_owner(item: Item, current_user_id: int) -> None:
+        if item.owner_id != current_user_id:
+            raise AccesRefuse("Seul le propriétaire peut modifier ou supprimer cet item")
