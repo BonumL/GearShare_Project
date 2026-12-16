@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Connexion — GearShare{% endblock %}
+
+{% block content %}
+<h1>Se connecter</h1>
+
+{% if inscription_reussie %}
+  <p role="status">Votre compte est créé. Vous pouvez vous connecter.</p>
+{% endif %}
+
+{% if erreur %}
+  <p class="errors" role="alert">{{ erreur }}</p>
+{% endif %}
+
+<form method="post" action="/connexion">
+  <input type="hidden" name="suivant" value="{{ suivant }}">
+
+  <label for="email">Email</label>
+  <input
+    id="email"
+    name="email"
+    type="email"
+    autocomplete="username"
+    value="{{ saisie.email if saisie else '' }}"
+    required
+  >
+
+  <label for="password">Mot de passe</label>
+  <input
+    id="password"
+    name="password"
+    type="password"
+    autocomplete="current-password"
+    required
+  >
+
+  <button type="submit">Se connecter</button>
+</form>
+
+<p>Pas encore de compte ? <a href="/inscription">Créer un compte</a></p>
+{% endblock %}

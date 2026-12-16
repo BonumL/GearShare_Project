@@ -1,10 +1,11 @@
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 from pydantic import ValidationError
 
 from app.schemas.item import ItemUpdate
 from app.schemas.reservation import ReservationCreate
+from app.schemas.user import TokenResponse, UserCreate, UserRead
 
 
 def test_item_update_sans_champ_ne_modifie_aucune_valeur() -> None:
@@ -40,3 +41,54 @@ def test_periode_invalide_est_refusee_par_le_schema(
             date_debut=date_debut,
             date_fin=date_fin,
         )
+
+
+def test_creation_utilisateur_valide_le_mail_et_le_mot_de_passe() -> None:
+    user = UserCreate(
+        email="personne@example.com",
+        password="mot-de-passe-valide",
+        display_name="Personne",
+    )
+
+    assert user.email == "personne@example.com"
+
+
+@pytest.mark.parametrize(
+    ("email", "password"),
+    [
+        ("not-an-email", "mot-de-passe-valide"),
+        ("personne@example.com", "trop-court"),
+        ("personne@example.com", "x" * 129),
+    ],
+)
+def test_creation_utilisateur_refuse_mail_ou_mot_de_passe_invalide(
+    email: str,
+    password: str,
+) -> None:
+    with pytest.raises(ValidationError):
+        UserCreate(
+            email=email,
+            password=password,
+            display_name="Personne",
+        )
+
+
+def test_schemas_utilisateur_exposent_les_champs_publics_attendus() -> None:
+    user = UserRead(
+        id=1,
+        email="personne@example.com",
+        display_name="Personne",
+        created_at=datetime(2026, 1, 1),
+    )
+    token = TokenResponse(
+        access_token="token",
+        token_type="bearer",
+        expires_in=60,
+    )
+
+    assert "password_hash" not in user.model_dump()
+    assert token.model_dump() == {
+        "access_token": "token",
+        "token_type": "bearer",
+        "expires_in": 60,
+    }

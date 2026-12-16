@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
 
-from app.api.deps import DbSession
+from app.api.deps import CurrentUser, DbSession, get_current_user
 from app.models.reservation import Reservation
 from app.repositories.item import ItemRepository
 from app.repositories.reservation import ReservationRepository
@@ -34,18 +34,22 @@ ReservationServiceDependency = Annotated[
 def create_reservation(
     payload: ReservationCreate,
     service: ReservationServiceDependency,
+    current_user: CurrentUser,
 ) -> Reservation:
-    # TODO séance 5: remplacer par l'utilisateur connecté
-    borrower_id = 1
     return service.create(
         item_id=payload.item_id,
-        borrower_id=borrower_id,
+        borrower_id=current_user.id,
         debut=payload.date_debut,
         fin=payload.date_fin,
     )
 
 
-@router.get("", response_model=list[ReservationRead], status_code=200)
+@router.get(
+    "",
+    response_model=list[ReservationRead],
+    status_code=200,
+    dependencies=[Depends(get_current_user)],
+)
 def list_reservations(
     service: ReservationServiceDependency,
     item_id: int | None = Query(default=None, ge=1),
@@ -58,10 +62,11 @@ def list_reservations(
     "/{reservation_id}",
     response_model=ReservationRead,
     status_code=200,
+    dependencies=[Depends(get_current_user)],
 )
 def get_reservation(
+    service: ReservationServiceDependency,
     reservation_id: int = Path(ge=1),
-    service: ReservationServiceDependency = None,
 ) -> Reservation:
     return service.get(reservation_id)
 
@@ -73,12 +78,16 @@ def get_reservation(
 )
 def patch_reservation(
     payload: ReservationUpdate,
+    service: ReservationServiceDependency,
+    current_user: CurrentUser,
     reservation_id: int = Path(ge=1),
-    service: ReservationServiceDependency = None,
 ) -> Reservation:
     if payload.statut != "annulee":
         raise ValueError("Seul le statut annulee est accepté")
-    return service.cancel(reservation_id)
+    return service.cancel(
+        reservation_id,
+        current_user_id=current_user.id,
+    )
 
 
 @router.post(
@@ -87,7 +96,11 @@ def patch_reservation(
     status_code=200,
 )
 def cancel_reservation(
+    service: ReservationServiceDependency,
+    current_user: CurrentUser,
     reservation_id: int = Path(ge=1),
-    service: ReservationServiceDependency = None,
 ) -> Reservation:
-    return service.cancel(reservation_id)
+    return service.cancel(
+        reservation_id,
+        current_user_id=current_user.id,
+    )

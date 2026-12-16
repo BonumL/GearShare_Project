@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.core.exceptions import ConflitMetier, RessourceIntrouvable
+from app.core.exceptions import AccesRefuse, ConflitMetier, RessourceIntrouvable
 from app.models.reservation import Reservation
 from app.repositories.item import ItemRepository
 from app.repositories.reservation import ReservationRepository
@@ -57,8 +57,22 @@ class ReservationService:
             )
         return reservation
 
-    def cancel(self, reservation_id: int) -> Reservation:
+    def cancel(
+        self,
+        reservation_id: int,
+        *,
+        current_user_id: int,
+    ) -> Reservation:
         reservation = self.get(reservation_id)
+        item = self.items.get(reservation.item_id)
+        if item is None:
+            raise RessourceIntrouvable(
+                f"Item {reservation.item_id} introuvable"
+            )
+        if current_user_id not in (reservation.borrower_id, item.owner_id):
+            raise AccesRefuse(
+                "Seul l'emprunteur ou le propriétaire peut annuler cette réservation"
+            )
         if reservation.statut != "active":
             raise ConflitMetier(
                 f"Réservation {reservation_id} déjà annulée ou terminée"

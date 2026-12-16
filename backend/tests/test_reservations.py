@@ -2,10 +2,16 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.core.security import create_access_token
+from app.models.reservation import Reservation
 
 
 def test_creer_reservation_valide_retourne_201_et_statut_actif(
-    client: TestClient, item_velo: dict[str, Any]
+    client: TestClient,
+    item_velo: dict[str, Any],
+    db: Session,
 ) -> None:
     """Vérifie qu'une réservation valide est créée et expose son identifiant, ses dates et son statut actif pour les clients HTTP."""
     response = client.post(
@@ -22,6 +28,43 @@ def test_creer_reservation_valide_retourne_201_et_statut_actif(
     assert response.json()["date_debut"] == "2026-09-01"
     assert response.json()["date_fin"] == "2026-09-05"
     assert response.json()["statut"] == "active"
+    reservation = db.get(Reservation, response.json()["id"])
+    assert reservation is not None
+    assert reservation.borrower_id == 1
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        (
+            "post",
+            "/reservations",
+            {
+                "item_id": 1,
+                "date_debut": "2026-09-01",
+                "date_fin": "2026-09-05",
+            },
+        ),
+        ("get", "/reservations", None),
+        ("get", "/reservations/1", None),
+        ("patch", "/reservations/1", {"statut": "annulee"}),
+        ("post", "/reservations/1/annuler", None),
+    ],
+)
+def test_routes_reservation_exigent_un_jeton(
+    anonymous_client: TestClient,
+    method: str,
+    path: str,
+    payload: dict[str, object] | None,
+) -> None:
+    response = anonymous_client.request(
+        method.upper(),
+        path,
+        json=payload,
+    )
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
 @pytest.mark.parametrize(
@@ -33,6 +76,7 @@ def test_creer_reservation_valide_retourne_201_et_statut_actif(
         {"item_id": 1, "date_debut": "not-a-date", "date_fin": "2026-09-05"},
         {"item_id": 1, "date_debut": "2026-09-01"},
         {"item_id": 1, "date_debut": "2026-09-01", "date_fin": "2026-09-05", "unknown": True},
+        {"item_id": 1, "date_debut": "2026-09-01", "date_fin": "2026-09-05", "borrower_id": 2},
     ],
 )
 def test_creer_reservation_payload_invalide_retourne_422(
@@ -71,7 +115,6 @@ def test_lister_reservations_filtre_par_item_id(
     other_item = client.post(
         "/items",
         json={
-            "owner_id": 1,
             "titre": "Autre item",
             "tarif_jour": 5.0,
         },
@@ -177,6 +220,43 @@ def test_annuler_reservation_active_change_son_statut(
         client.get(f"/reservations/{reservation_active['id']}").json()["statut"]
         == "annulee"
     )
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("post", "/annuler", None),
+        ("patch", "", {"statut": "annulee"}),
+    ],
+)
+def test_un_tiers_ne_peut_pas_annuler_une_reservation(
+    client: TestClient,
+    reservation_active: dict[str, Any],
+    method: str,
+    path: str,
+    payload: dict[str, str] | None,
+) -> None:
+    response = client.request(
+        method.upper(),
+        f"/reservations/{reservation_active['id']}{path}",
+        json=payload,
+        headers={"Authorization": f"Bearer {create_access_token(3)}"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_emprunteur_peut_annuler_sa_reservation(
+    client: TestClient,
+    reservation_active: dict[str, Any],
+) -> None:
+    response = client.post(
+        f"/reservations/{reservation_active['id']}/annuler",
+        headers={"Authorization": f"Bearer {create_access_token(2)}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["statut"] == "annulee"
 
 
 def test_annuler_reservation_deja_annulee_retourne_409(

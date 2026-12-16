@@ -18,11 +18,12 @@ def _item() -> dict[str, Any]:
 def test_item_detail_lists_reservations_and_cancel_form(
     client: TestClient, dependencies, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    received: dict[str, str | None] = {}
     monkeypatch.setattr(dependencies[1], "get_item", lambda item_id: _item())
     monkeypatch.setattr(
         dependencies[1],
         "list_reservations",
-        lambda item_id: [
+        lambda item_id, *, token: received.update(token=token) or [
             {
                 "id": 9,
                 "item_id": 7,
@@ -32,6 +33,7 @@ def test_item_detail_lists_reservations_and_cancel_form(
             }
         ],
     )
+    client.cookies.set("access_token", "alice-token")
 
     response = client.get("/items/7")
 
@@ -41,6 +43,7 @@ def test_item_detail_lists_reservations_and_cancel_form(
     assert 'name="statut" value="annulee"' in response.text
     assert 'name="item_id" value="7"' in response.text
     assert 'action="/items/7/reservations"' in response.text
+    assert received == {"token": "alice-token"}
 
 
 def test_create_reservation_redirects_to_item(
@@ -48,13 +51,23 @@ def test_create_reservation_redirects_to_item(
 ) -> None:
     received: dict[str, object] = {}
 
-    def create_reservation(item_id: int, date_debut: date, date_fin: date) -> dict:
+    def create_reservation(
+        item_id: int,
+        date_debut: date,
+        date_fin: date,
+        *,
+        token: str | None,
+    ) -> dict:
         received.update(
-            item_id=item_id, date_debut=date_debut, date_fin=date_fin
+            item_id=item_id,
+            date_debut=date_debut,
+            date_fin=date_fin,
+            token=token,
         )
         return {}
 
     monkeypatch.setattr(dependencies[1], "create_reservation", create_reservation)
+    client.cookies.set("access_token", "alice-token")
 
     response = client.post(
         "/items/7/reservations",
@@ -70,13 +83,20 @@ def test_create_reservation_redirects_to_item(
         "item_id": 7,
         "date_debut": date(2026, 9, 1),
         "date_fin": date(2026, 9, 5),
+        "token": "alice-token",
     }
 
 
 def test_reservation_validation_error_preserves_dates(
     client: TestClient, dependencies, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def create_reservation(item_id: int, date_debut: date, date_fin: date) -> dict:
+    def create_reservation(
+        item_id: int,
+        date_debut: date,
+        date_fin: date,
+        *,
+        token: str | None,
+    ) -> dict:
         raise dependencies[2](
             422,
             [
@@ -89,7 +109,11 @@ def test_reservation_validation_error_preserves_dates(
 
     monkeypatch.setattr(dependencies[1], "create_reservation", create_reservation)
     monkeypatch.setattr(dependencies[1], "get_item", lambda item_id: _item())
-    monkeypatch.setattr(dependencies[1], "list_reservations", lambda item_id: [])
+    monkeypatch.setattr(
+        dependencies[1],
+        "list_reservations",
+        lambda item_id, *, token: [],
+    )
 
     response = client.post(
         "/items/7/reservations",
@@ -107,11 +131,21 @@ def test_cancel_reservation_posts_status_to_api_and_redirects(
 ) -> None:
     received: dict[str, object] = {}
 
-    def cancel_reservation(reservation_id: int, statut: str) -> dict:
-        received.update(reservation_id=reservation_id, statut=statut)
+    def cancel_reservation(
+        reservation_id: int,
+        statut: str,
+        *,
+        token: str | None,
+    ) -> dict:
+        received.update(
+            reservation_id=reservation_id,
+            statut=statut,
+            token=token,
+        )
         return {}
 
     monkeypatch.setattr(dependencies[1], "cancel_reservation", cancel_reservation)
+    client.cookies.set("access_token", "alice-token")
 
     response = client.post(
         "/reservations/9",
@@ -121,18 +155,31 @@ def test_cancel_reservation_posts_status_to_api_and_redirects(
 
     assert response.status_code == 303
     assert response.headers["location"] == "/items/7?message=reservation-cancelled"
-    assert received == {"reservation_id": 9, "statut": "annulee"}
+    assert received == {
+        "reservation_id": 9,
+        "statut": "annulee",
+        "token": "alice-token",
+    }
 
 
 def test_already_cancelled_reservation_shows_message(
     client: TestClient, dependencies, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def cancel_reservation(reservation_id: int, statut: str) -> dict:
+    def cancel_reservation(
+        reservation_id: int,
+        statut: str,
+        *,
+        token: str | None,
+    ) -> dict:
         raise dependencies[2](409, "Réservation déjà annulée.")
 
     monkeypatch.setattr(dependencies[1], "cancel_reservation", cancel_reservation)
     monkeypatch.setattr(dependencies[1], "get_item", lambda item_id: _item())
-    monkeypatch.setattr(dependencies[1], "list_reservations", lambda item_id: [])
+    monkeypatch.setattr(
+        dependencies[1],
+        "list_reservations",
+        lambda item_id, *, token: [],
+    )
 
     response = client.post(
         "/reservations/9",

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_db
 from app.core.config import settings
+from app.core.security import create_access_token
 from app.main import app
 from app.models import Base, User
 
@@ -39,7 +40,19 @@ def db(engine: Engine) -> Iterator[Session]:
         password_hash="x",
         display_name="Démo",
     )
-    session.add(demo)
+    bob = User(
+        id=2,
+        email="bob@esiee.fr",
+        password_hash="x",
+        display_name="Bob",
+    )
+    charlie = User(
+        id=3,
+        email="charlie@esiee.fr",
+        password_hash="x",
+        display_name="Charlie",
+    )
+    session.add_all([demo, bob, charlie])
     session.flush()
 
     yield session
@@ -60,6 +73,24 @@ def client(db: Session) -> Iterator[TestClient]:
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as test_client:
+        test_client.headers.update(
+            {"Authorization": f"Bearer {create_access_token(1)}"}
+        )
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def anonymous_client(db: Session) -> Iterator[TestClient]:
+    def override_get_db() -> Iterator[Session]:
+        try:
+            yield db
+        except Exception:
+            db.rollback()
+            raise
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
 
@@ -69,7 +100,6 @@ def item_velo(client: TestClient) -> dict[str, Any]:
     response = client.post(
         "/items",
         json={
-            "owner_id": 1,
             "titre": "Vélo de ville",
             "description": "Trois vitesses",
             "tarif_jour": 8.5,
@@ -91,6 +121,7 @@ def reservation_active(
             "date_debut": "2026-09-01",
             "date_fin": "2026-09-05",
         },
+        headers={"Authorization": f"Bearer {create_access_token(2)}"},
     )
     assert response.status_code == 201
     return response.json()

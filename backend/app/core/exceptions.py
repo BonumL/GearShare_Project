@@ -14,3 +14,7 @@ class ConflitMetier(DomainError):
 
 class AccesRefuse(DomainError):
     pass
+
+
+class EmailDejaUtilise(DomainError):
+    pass

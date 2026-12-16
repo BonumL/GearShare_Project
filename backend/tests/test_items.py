@@ -3,6 +3,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.security import create_access_token
+
 
 def _seed_item(
     storage: Any,
@@ -29,7 +31,6 @@ def _create_item(
     response = client.post(
         "/items",
         json={
-            "owner_id": 1,
             "titre": titre,
             "tarif_jour": 5.0,
             "disponible": disponible,
@@ -45,6 +46,67 @@ def test_lister_items_vide_retourne_liste_vide(client: TestClient) -> None:
 
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_lectures_items_restent_publiques(
+    client: TestClient,
+    anonymous_client: TestClient,
+) -> None:
+    item = client.post(
+        "/items",
+        json={"titre": "Vélo public", "tarif_jour": 8.5},
+    ).json()
+
+    assert anonymous_client.get("/items").status_code == 200
+    assert anonymous_client.get(f"/items/{item['id']}").status_code == 200
+
+
+def test_ecritures_items_exigent_un_jeton(
+    anonymous_client: TestClient,
+) -> None:
+    requests = [
+        anonymous_client.post(
+            "/items",
+            json={"titre": "Vélo", "tarif_jour": 8.5},
+        ),
+        anonymous_client.put(
+            "/items/1",
+            json={"titre": "Vélo", "tarif_jour": 8.5},
+        ),
+        anonymous_client.patch("/items/1", json={"titre": "Vélo"}),
+        anonymous_client.delete("/items/1"),
+    ]
+
+    assert all(response.status_code == 401 for response in requests)
+    assert all(
+        response.headers["WWW-Authenticate"] == "Bearer"
+        for response in requests
+    )
+
+
+def test_creation_item_refuse_un_jeton_bidonne(
+    anonymous_client: TestClient,
+) -> None:
+    response = anonymous_client.post(
+        "/items",
+        headers={"Authorization": "Bearer nimportequoi"},
+        json={"titre": "Vélo", "tarif_jour": 8.5},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_creation_item_avec_jeton_valide_retourne_201(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/items",
+        json={"titre": "Vélo", "tarif_jour": 8.5},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["owner"]["id"] == 1
 
 
 def test_lister_items_retourne_tous_les_items_par_defaut(
@@ -184,7 +246,7 @@ def test_creer_item_valide_retourne_201_et_valeurs_par_defaut(
     """Vérifie la création HTTP réussie, son identifiant, les champs obligatoires et les valeurs par défaut exposées pour le client HTTP."""
     response = client.post(
         "/items",
-        json={"owner_id": 1, "titre": "Vélo de ville", "tarif_jour": 8.5},
+        json={"titre": "Vélo de ville", "tarif_jour": 8.5},
     )
 
     created = response.json()
@@ -206,7 +268,7 @@ def test_creer_items_attribue_des_identifiants_distincts(
     client: TestClient,
 ) -> None:
     """Vérifie que deux créations successives produisent des identifiants différents et restent toutes deux accessibles ensuite via l'API par lecture individuelle."""
-    payload = {"owner_id": 1, "titre": "Vélo de ville", "tarif_jour": 8.5}
+    payload = {"titre": "Vélo de ville", "tarif_jour": 8.5}
 
     first = client.post("/items", json=payload)
     second = client.post("/items", json=payload)
@@ -229,6 +291,7 @@ def test_creer_items_attribue_des_identifiants_distincts(
         {"titre": "Vélo valide"},
         {"tarif_jour": 8.5},
         {"titre": "Vélo valide", "tarif_jour": 8.5, "couleur": "rouge"},
+        {"owner_id": 2, "titre": "Vélo valide", "tarif_jour": 8.5},
     ],
 )
 def test_creer_item_payload_invalide_retourne_422(
@@ -243,9 +306,9 @@ def test_creer_item_payload_invalide_retourne_422(
 @pytest.mark.parametrize(
     "payload",
     [
-        {"owner_id": 1, "titre": "abc", "tarif_jour": 8.5},
-        {"owner_id": 1, "titre": "x" * 120, "tarif_jour": 8.5},
-        {"owner_id": 1, "titre": "Vélo valide", "tarif_jour": 8.5, "description": "x" * 1000},
+        {"titre": "abc", "tarif_jour": 8.5},
+        {"titre": "x" * 120, "tarif_jour": 8.5},
+        {"titre": "Vélo valide", "tarif_jour": 8.5, "description": "x" * 1000},
     ],
 )
 def test_creer_item_accepte_les_limites_textuelles(
@@ -289,7 +352,6 @@ def test_remplacer_item_modifie_tous_les_champs(
 ) -> None:
     """Vérifie que PUT remplace les champs modifiables et que cette représentation complète reste ensuite lisible sans changer son identifiant initial."""
     payload = {
-        "owner_id": 1,
         "titre": "Vélo pliant",
         "description": "Compact",
         "tarif_jour": 12.0,
@@ -310,11 +372,43 @@ def test_remplacer_item_modifie_tous_les_champs(
     assert client.get(f"/items/{item_velo['id']}").json() == response.json()
 
 
+@pytest.mark.parametrize(
+    ("method", "payload"),
+    [
+        (
+            "put",
+            {
+                "titre": "Vélo pliant",
+                "description": "Compact",
+                "tarif_jour": 12.0,
+                "disponible": False,
+            },
+        ),
+        ("patch", {"titre": "Vélo pliant"}),
+        ("delete", None),
+    ],
+)
+def test_un_autre_utilisateur_ne_peut_pas_modifier_ou_supprimer_un_item(
+    client: TestClient,
+    item_velo: dict[str, Any],
+    method: str,
+    payload: dict[str, object] | None,
+) -> None:
+    response = client.request(
+        method.upper(),
+        f"/items/{item_velo['id']}",
+        json=payload,
+        headers={"Authorization": f"Bearer {create_access_token(2)}"},
+    )
+
+    assert response.status_code == 403
+
+
 def test_remplacer_item_absent_retourne_404(client: TestClient) -> None:
     """Vérifie qu'un PUT visant un identifiant inexistant retourne 404 au lieu de créer une ressource implicite dans le stockage réel."""
     response = client.put(
         "/items/999999",
-        json={"owner_id": 1, "titre": "Vélo pliant", "tarif_jour": 12.0},
+        json={"titre": "Vélo pliant", "tarif_jour": 12.0},
     )
 
     assert response.status_code == 404
@@ -430,9 +524,9 @@ def test_supprimer_item_retourne_204_sans_corps_et_le_supprime(
     response = client.delete(f"/items/{item_velo['id']}")
 
     assert response.status_code == 204
+    assert client.delete(f"/items/{item_velo['id']}").status_code == 404
     assert response.content == b""
     assert client.get(f"/items/{item_velo['id']}").status_code == 404
-    assert client.delete(f"/items/{item_velo['id']}").status_code == 404
 
 
 def test_supprimer_un_item_preserve_les_autres(
@@ -441,7 +535,7 @@ def test_supprimer_un_item_preserve_les_autres(
     """Vérifie qu'après suppression d'un item, une autre ressource reste accessible par HTTP et conserve intactes ses propres données métier observables."""
     other = client.post(
         "/items",
-        json={"owner_id": 1, "titre": "Perceuse", "tarif_jour": 5.0},
+        json={"titre": "Perceuse", "tarif_jour": 5.0},
     ).json()
 
     response = client.delete(f"/items/{item_velo['id']}")
